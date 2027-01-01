@@ -178,6 +178,13 @@ export function SettingsPanel() {
 
           {[
             {
+              id: "hands-free",
+              label: "Mode Bebas Tangan (Ngobrol Terus)",
+              desc: "Setelah menjawab, mikrofon otomatis terbuka lagi tanpa perlu ketuk tombol. Ucapkan 'berhenti' untuk menjeda.",
+              checked: prefs.handsFree,
+              onChange: (val: boolean) => updatePrefs({ handsFree: val }),
+            },
+            {
               id: "large-text",
               label: "Mode Teks Besar & Garis Tegas",
               desc: "Memperbesar huruf dan menebalkan batas tombol agar lebih mudah dilihat.",

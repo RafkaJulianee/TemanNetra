@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "TemanNetra",
+    "slug": "temannetra",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FFFFFF",
+    "android": {
+      "package": "id.temannetra.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.VIBRATE",
+        "android.permission.INTERNET"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#8B7BFF"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "id.temannetra.app",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "TemanNetra menggunakan kamera belakang untuk membantu mengenali kondisi sekitar Anda.",
+        "NSMicrophoneUsageDescription": "TemanNetra menggunakan mikrofon agar Anda dapat bertanya dengan suara dalam Bahasa Indonesia."
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Izinkan TemanNetra mengakses kamera belakang untuk menganalisis sekitar."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Izinkan TemanNetra mengakses mikrofon untuk pertanyaan suara."
+        }
+      ]
+    ]
+  }
+}

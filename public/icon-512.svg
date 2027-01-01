@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="TemanNetra">
+  <rect width="512" height="512" rx="112" fill="#1A1A1A"/>
+  <rect x="64" y="64" width="384" height="384" rx="88" fill="#8B7BFF"/>
+  <circle cx="256" cy="256" r="96" fill="none" stroke="#FFFFFF" stroke-width="26"/>
+  <circle cx="256" cy="256" r="36" fill="#FFFFFF"/>
+  <path d="M128 256c32-52 74-84 128-84s96 32 128 84c-32 52-74 84-128 84s-96-32-128-84z" fill="none" stroke="#1A1A1A" stroke-width="16" stroke-linejoin="round" opacity="0.28"/>
+</svg>

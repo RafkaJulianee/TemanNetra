@@ -5,6 +5,7 @@ export interface VoicePreferences {
   haptics: boolean;
   soundEffects: boolean;
   largeText: boolean;
+  handsFree: boolean;
 }
 
 export const DEFAULT_VOICE_PREFS: VoicePreferences = {
@@ -14,6 +15,7 @@ export const DEFAULT_VOICE_PREFS: VoicePreferences = {
   haptics: true,
   soundEffects: true,
   largeText: false,
+  handsFree: true,
 };
 
 const PREFS_STORAGE_KEY = "temannetra.voicePrefs.v1";
@@ -49,6 +51,10 @@ export function loadVoicePreferences(): VoicePreferences {
         typeof parsed.largeText === "boolean"
           ? parsed.largeText
           : DEFAULT_VOICE_PREFS.largeText,
+      handsFree:
+        typeof parsed.handsFree === "boolean"
+          ? parsed.handsFree
+          : DEFAULT_VOICE_PREFS.handsFree,
     };
   } catch {
     return DEFAULT_VOICE_PREFS;

@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import {
@@ -11,9 +12,17 @@ import {
   HistoryRecord,
 } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+const DATA_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), "temannetra-data")
+  : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "temannetra.json");
 const MAX_HISTORY_RECORDS = 80;
+
+// In-memory fallback so serverless cold instances never crash on filesystem issues
+let memoryDb: DatabaseSchema | null = null;
 
 function createSeedDatabase(): DatabaseSchema {
   const now = new Date();
@@ -115,26 +124,35 @@ function createSeedDatabase(): DatabaseSchema {
 }
 
 async function ensureDbFile(): Promise<DatabaseSchema> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
   try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
     const raw = await fs.readFile(DB_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    return {
+    const normalized: DatabaseSchema = {
       history: Array.isArray(parsed.history) ? parsed.history : [],
       contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
     };
+    memoryDb = normalized;
+    return normalized;
   } catch {
+    if (memoryDb) return memoryDb;
     const seed = createSeedDatabase();
+    memoryDb = seed;
     await writeDb(seed);
     return seed;
   }
 }
 
 async function writeDb(db: DatabaseSchema): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tempPath = `${DB_PATH}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tempPath, JSON.stringify(db, null, 2), "utf-8");
-  await fs.rename(tempPath, DB_PATH);
+  memoryDb = db;
+  try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tempPath = `${DB_PATH}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tempPath, JSON.stringify(db, null, 2), "utf-8");
+    await fs.rename(tempPath, DB_PATH);
+  } catch {
+    // On read-only filesystems, keep state in memoryDb without failing the request
+  }
 }
 
 export async function listHistory(dayKey?: string): Promise<HistoryRecord[]> {

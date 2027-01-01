@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
 import { analyzeImageWithGemini } from "@/lib/gemini";
 import { addHistory } from "@/lib/storage";
-import { AnalysisModeHint, ConversationTurn } from "@/lib/types";
+import {
+  AnalysisModeHint,
+  ConversationTurn,
+  formatDateKey,
+  formatTimeHHMM,
+  getIndonesianDayKey,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -185,13 +192,30 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const record = await addHistory({
-      ...output,
-      question: output.pertanyaan_terdeteksi || question,
-      mode,
-      hasImage: Boolean(base64Data),
-      imagePreview,
-    });
+    let record;
+    try {
+      record = await addHistory({
+        ...output,
+        question: output.pertanyaan_terdeteksi || question,
+        mode,
+        hasImage: Boolean(base64Data),
+        imagePreview,
+      });
+    } catch {
+      const now = new Date();
+      record = {
+        ...output,
+        id: crypto.randomUUID(),
+        question: output.pertanyaan_terdeteksi || question,
+        createdAt: now.toISOString(),
+        timeLabel: formatTimeHHMM(now),
+        dayKey: getIndonesianDayKey(now),
+        dateKey: formatDateKey(now),
+        mode,
+        hasImage: Boolean(base64Data),
+        imagePreview,
+      };
+    }
 
     return NextResponse.json({ record, mode, notice });
   } catch (err) {

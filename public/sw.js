@@ -1,4 +1,4 @@
-const CACHE_NAME = "temannetra-v1";
+const CACHE_NAME = "temannetra-v2";
 const STATIC_ASSETS = ["/", "/riwayat", "/pengaturan", "/manifest.webmanifest", "/icon-192.svg", "/icon-512.svg"];
 
 self.addEventListener("install", (event) => {
@@ -21,7 +21,11 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  if (
+    request.method !== "GET" ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/")
+  ) {
     return;
   }
 

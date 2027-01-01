@@ -114,9 +114,9 @@ function waitForFrame(videoEl: HTMLVideoElement, timeoutMs = 2000): Promise<void
   });
 }
 
-export function snapshotVideoFrame(videoEl: HTMLVideoElement, maxEdge = 1280): CapturedFrame {
-  const srcW = videoEl.videoWidth || 1280;
-  const srcH = videoEl.videoHeight || 720;
+export function snapshotVideoFrame(videoEl: HTMLVideoElement, maxEdge = 960): CapturedFrame {
+  const srcW = videoEl.videoWidth || 960;
+  const srcH = videoEl.videoHeight || 540;
 
   const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
   const width = Math.max(320, Math.round(srcW * scale));
@@ -132,9 +132,9 @@ export function snapshotVideoFrame(videoEl: HTMLVideoElement, maxEdge = 1280): C
   ctx.drawImage(videoEl, 0, 0, width, height);
 
   const brightness = estimateCanvasBrightness(canvas);
-  const imageDataUrl = canvas.toDataURL("image/jpeg", 0.72);
+  const imageDataUrl = canvas.toDataURL("image/jpeg", 0.62);
 
-  const thumbScale = Math.min(1, 320 / Math.max(width, height));
+  const thumbScale = Math.min(1, 240 / Math.max(width, height));
   const thumbCanvas = document.createElement("canvas");
   thumbCanvas.width = Math.max(120, Math.round(width * thumbScale));
   thumbCanvas.height = Math.max(90, Math.round(height * thumbScale));
@@ -142,7 +142,7 @@ export function snapshotVideoFrame(videoEl: HTMLVideoElement, maxEdge = 1280): C
   let thumbnailDataUrl = "";
   if (thumbCtx) {
     thumbCtx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
-    thumbnailDataUrl = thumbCanvas.toDataURL("image/jpeg", 0.55);
+    thumbnailDataUrl = thumbCanvas.toDataURL("image/jpeg", 0.48);
   }
 
   return {
@@ -169,7 +169,7 @@ export async function captureRearCameraFrame(
     }
 
     await waitForFrame(videoEl);
-    let frame = snapshotVideoFrame(videoEl, 1280);
+    let frame = snapshotVideoFrame(videoEl, 960);
 
     // Auto-enable torch when environment is dark and re-snap once
     const targetStream = ownedStream || existingStream || (videoEl.srcObject as MediaStream | null);
@@ -178,7 +178,7 @@ export async function captureRearCameraFrame(
       if (turnedOn) {
         torchAutoEnabled = true;
         await new Promise((r) => window.setTimeout(r, 380));
-        frame = snapshotVideoFrame(videoEl, 1280);
+        frame = snapshotVideoFrame(videoEl, 960);
       }
     }
 

@@ -19,7 +19,8 @@ const DATA_DIR = IS_SERVERLESS
   ? path.join(os.tmpdir(), "temannetra-data")
   : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "temannetra.json");
-const MAX_HISTORY_RECORDS = 80;
+const MAX_HISTORY_RECORDS = 40;
+const MAX_CONTACTS = 25;
 
 // In-memory fallback so serverless cold instances never crash on filesystem issues
 let memoryDb: DatabaseSchema | null = null;
@@ -233,7 +234,7 @@ export async function addContact(input: {
     initials: getInitials(input.name),
     createdAt: new Date().toISOString(),
   };
-  db.contacts = [...db.contacts, record];
+  db.contacts = [...db.contacts, record].slice(-MAX_CONTACTS);
   await writeDb(db);
   return record;
 }

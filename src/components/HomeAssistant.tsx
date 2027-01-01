@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   ArrowRightIcon,
   BellIcon,
@@ -17,10 +18,14 @@ import {
   TextScanIcon,
 } from "./BrandIcon";
 import { BottomNav } from "./BottomNav";
-import { ContactModal } from "./ContactModal";
 import { WalkModeCard } from "./WalkModeCard";
 import { SosButtonCard } from "./SosButtonCard";
 import { useVoice } from "./VoiceProvider";
+
+const ContactModal = dynamic(
+  () => import("./ContactModal").then((mod) => mod.ContactModal),
+  { ssr: false }
+);
 import {
   analyzeScene,
   createContact,
@@ -1115,7 +1120,7 @@ export function HomeAssistant() {
                   className="relative flex flex-col items-center gap-1.5 shrink-0 w-18"
                 >
                   <a
-                    href={`tel:${contact.phone.replace(/\s+/g, "")}`}
+                    href={`tel:${contact.phone.replace(/[^+0-9]/g, "")}`}
                     onClick={() => speak(`Menghubungi ${contact.name}`)}
                     aria-label={`Telepon ${contact.name}, ${contact.relation}, nomor ${contact.phone}`}
                     className={`flex h-15 w-15 items-center justify-center rounded-full text-base font-extrabold a11y-card-edge active:scale-95 transition ${CONTACT_BG[contact.color]}`}

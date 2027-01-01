@@ -62,7 +62,7 @@ type AssistantStage =
   | "error";
 
 const GREETING_SPEECH =
-  "Hai, TemanNetra siap nemenin kamu. Ketuk kartu utama yang besar kapan aja kalau mau tanya kondisi sekitar ya.";
+  "Hai, TemanNetra siap nemenin kamu. Cukup ketuk layar sekali untuk mulai, setelah itu kamu tinggal ngomong terus tanpa perlu tekan tombol lagi. Bilang berhenti kalau mau jeda ya.";
 
 const CONTACT_BG: Record<ContactRecord["color"], string> = {
   lavender: "bg-[#8B7BFF] text-[#1A1A1A]",
@@ -157,8 +157,19 @@ function ShortcutGlyph({
   return <ObstacleIcon className="w-6 h-6" />;
 }
 
+function inferModeHintFromSpeech(text: string): AnalysisModeHint {
+  const q = text.toLowerCase();
+  if (/uang|rupiah|nominal|kembalian|lembar|koin/.test(q)) return "rupiah";
+  if (/obat|expired|kedaluwarsa|dosis|kemasan|komposisi/.test(q)) return "medicine";
+  if (/warna|baju|celana|cocok|cari benda|botol|kunci/.test(q)) return "color_find";
+  if (/orang|siapa|wajah|berapa orang/.test(q)) return "people";
+  if (/baca|tulisan|teks|label|papan|harga|surat/.test(q)) return "text";
+  if (/rintangan|aman|jalan|tangga|kursi|lubang|halangan/.test(q)) return "obstacle";
+  return "general";
+}
+
 export function HomeAssistant() {
-  const { prefs, speak, stop } = useVoice();
+  const { prefs, speak, stop, updatePrefs } = useVoice();
 
   const [greetingText, setGreetingText] = useState("Selamat Pagi, Teman");
   const [stage, setStage] = useState<AssistantStage>("idle");
@@ -179,16 +190,35 @@ export function HomeAssistant() {
   const [sttSupported, setSttSupported] = useState(true);
   const [statusAnnouncement, setStatusAnnouncement] = useState("");
   const [conversation, setConversation] = useState<ConversationTurn[]>([]);
+  const [handsFreeActive, setHandsFreeActive] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const sessionRef = useRef<ListeningSession | null>(null);
   const greetedRef = useRef(false);
   const conversationRef = useRef<ConversationTurn[]>([]);
+  const handsFreeActiveRef = useRef(false);
+  const relistenTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const startListeningRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     conversationRef.current = conversation;
   }, [conversation]);
+
+  useEffect(() => {
+    handsFreeActiveRef.current = handsFreeActive;
+  }, [handsFreeActive]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (relistenTimerRef.current !== null) {
+        window.clearTimeout(relistenTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setGreetingText(getTimeGreeting());
@@ -269,10 +299,47 @@ export function HomeAssistant() {
     setCameraActive(false);
   }, []);
 
+  const clearRelistenTimer = useCallback(() => {
+    if (relistenTimerRef.current !== null) {
+      window.clearTimeout(relistenTimerRef.current);
+      relistenTimerRef.current = null;
+    }
+  }, []);
+
+  const stopHandsFreeLoop = useCallback(
+    async (announce?: string) => {
+      handsFreeActiveRef.current = false;
+      setHandsFreeActive(false);
+      clearRelistenTimer();
+      sessionRef.current?.abort();
+      sessionRef.current = null;
+      releaseCamera();
+      stop();
+      setStage("idle");
+      if (announce) {
+        await speak(announce, { interrupt: true });
+      }
+    },
+    [clearRelistenTimer, releaseCamera, speak, stop]
+  );
+
+  const scheduleRelisten = useCallback(
+    (delayMs = 450) => {
+      clearRelistenTimer();
+      if (!mountedRef.current || !handsFreeActiveRef.current) return;
+      relistenTimerRef.current = window.setTimeout(() => {
+        if (!mountedRef.current || !handsFreeActiveRef.current) return;
+        startListeningRef.current();
+      }, delayMs);
+    },
+    [clearRelistenTimer]
+  );
+
   const captureAndAnalyze = useCallback(
-    async (rawQuestion: string, modeHint: AnalysisModeHint = "general") => {
+    async (rawQuestion: string, modeHint?: AnalysisModeHint) => {
       const question =
         rawQuestion.trim() || "Jelaskan kondisi dan objek di depan saya.";
+      const resolvedHint = modeHint || inferModeHintFromSpeech(question);
       setTranscript(question);
       setErrorMessage(null);
       setStage("capturing");
@@ -304,6 +371,8 @@ export function HomeAssistant() {
         if (systemStatus?.geminiConfigured) {
           releaseCamera();
           await announceError(msg);
+          handsFreeActiveRef.current = false;
+          setHandsFreeActive(false);
           return;
         }
         cameraWarning = msg;
@@ -315,6 +384,8 @@ export function HomeAssistant() {
         await announceError(
           "Koneksi internet terputus. Periksa jaringan kamu lalu ketuk kartu utama lagi ya."
         );
+        handsFreeActiveRef.current = false;
+        setHandsFreeActive(false);
         return;
       }
 
@@ -327,7 +398,7 @@ export function HomeAssistant() {
           image: imageDataUrl,
           imagePreview: thumbnailDataUrl || undefined,
           conversationHistory: conversationRef.current.slice(-6),
-          modeHint,
+          modeHint: resolvedHint,
         });
 
         setConversation((prev) =>
@@ -350,13 +421,23 @@ export function HomeAssistant() {
         }
 
         await speak(spokenAnswer, { interrupt: true });
-        setStage("idle");
+        if (!mountedRef.current) return;
+
+        // Hands-free loop: automatically open the microphone again after speaking!
+        if (handsFreeActiveRef.current) {
+          scheduleRelisten(500);
+        } else {
+          setStage("idle");
+        }
       } catch (err) {
         const msg =
           err instanceof Error
             ? err.message
             : "Maaf, ada kendala saat menganalisis foto.";
         await announceError(msg);
+        if (handsFreeActiveRef.current) {
+          scheduleRelisten(1400);
+        }
       }
     },
     [
@@ -364,39 +445,75 @@ export function HomeAssistant() {
       prefs.haptics,
       prefs.soundEffects,
       releaseCamera,
+      scheduleRelisten,
       speak,
       systemStatus?.geminiConfigured,
     ]
   );
 
-  const handleHeroTap = async () => {
-    if (stage === "listening" && sessionRef.current) {
-      sessionRef.current.stop();
-      sessionRef.current = null;
-      return;
-    }
+  const handleVoiceCommandOrAnalyze = useCallback(
+    async (spokenText: string) => {
+      const clean = spokenText.trim().toLowerCase();
 
-    if (stage === "speaking") {
-      stop();
-      setStage("idle");
-      return;
-    }
+      // 1. Voice stop command
+      if (
+        /^(stop|berhenti|sudah|cukup|diam|matikan|selesai|tidur|istirahat)\b/.test(clean) ||
+        /\b(matikan suara|berhenti dulu|cukup dulu|stop dulu)\b/.test(clean)
+      ) {
+        await stopHandsFreeLoop(
+          "Oke, mode bebas tangan aku jeda dulu ya. Ketuk kartu utama kapan aja kalau butuh aku lagi."
+        );
+        return;
+      }
 
-    if (stage === "capturing" || stage === "analyzing") {
+      // 2. Repeat last answer without re-taking photo
+      if (/^(ulangi|ulang|bacain lagi|apa tadi|gak dengar|kurang jelas)\b/.test(clean)) {
+        const lastAi = [...conversationRef.current]
+          .reverse()
+          .find((t) => t.role === "assistant");
+        const repeatText = lastAi
+          ? lastAi.text
+          : "Belum ada jawaban sebelumnya nih. Coba tanya sesuatu dulu ya.";
+        setStage("speaking");
+        await speak(repeatText, { interrupt: true });
+        if (handsFreeActiveRef.current) scheduleRelisten(450);
+        else setStage("idle");
+        return;
+      }
+
+      // 3. Reset conversation memory by voice
+      if (/^(mulai baru|obrolan baru|lupakan tadi|reset obrolan)\b/.test(clean)) {
+        setConversation([]);
+        setTranscript("");
+        setStage("speaking");
+        await speak("Siap, kita mulai obrolan baru ya. Mau tanya apa sekarang?", {
+          interrupt: true,
+        });
+        if (handsFreeActiveRef.current) scheduleRelisten(450);
+        else setStage("idle");
+        return;
+      }
+
+      // 4. Normal visual question (auto-detects rupiah/medicine/color/people/text/obstacle!)
+      await captureAndAnalyze(spokenText, inferModeHintFromSpeech(spokenText));
+    },
+    [captureAndAnalyze, scheduleRelisten, speak, stopHandsFreeLoop]
+  );
+
+  const startListeningTurn = useCallback(() => {
+    if (!mountedRef.current) return;
+    if (!isSpeechRecognitionSupported()) {
+      setManualOpen(true);
+      handsFreeActiveRef.current = false;
+      setHandsFreeActive(false);
+      announceError(
+        "Browser ini belum mendukung suara ke teks. Kamu bisa pakai tombol cepat atau ketik pertanyaan di bawah."
+      );
       return;
     }
 
     setErrorMessage(null);
     setTranscript("");
-    stop();
-
-    if (!isSpeechRecognitionSupported()) {
-      setManualOpen(true);
-      await announceError(
-        "Browser ini belum mendukung suara ke teks. Kamu bisa pakai tombol cepat atau ketik pertanyaan di bawah."
-      );
-      return;
-    }
 
     if (videoRef.current && !streamRef.current) {
       startRearCamera(videoRef.current)
@@ -409,7 +526,11 @@ export function HomeAssistant() {
 
     feedbackStartListening(prefs.soundEffects, prefs.haptics);
     setStage("listening");
-    setStatusAnnouncement("Mendengarkan pertanyaan kamu dalam Bahasa Indonesia.");
+    setStatusAnnouncement(
+      handsFreeActiveRef.current
+        ? "Mode bebas tangan aktif. Silakan langsung bicara."
+        : "Mendengarkan pertanyaan kamu dalam Bahasa Indonesia."
+    );
 
     sessionRef.current = startIndonesianListening({
       silenceMs: 1500,
@@ -419,20 +540,77 @@ export function HomeAssistant() {
       onFinal: (finalText) => {
         sessionRef.current = null;
         if (!finalText) {
-          releaseCamera();
-          announceError(
-            "Suara belum kedengaran nih. Ketuk kartu utama lalu bicara lebih dekat ke mikrofon ya."
-          );
+          if (handsFreeActiveRef.current) {
+            scheduleRelisten(600);
+          } else {
+            releaseCamera();
+            announceError(
+              "Suara belum kedengaran nih. Ketuk kartu utama lalu bicara lebih dekat ke mikrofon ya."
+            );
+          }
           return;
         }
-        captureAndAnalyze(finalText);
+        handleVoiceCommandOrAnalyze(finalText);
       },
-      onError: (_code, message) => {
+      onError: (code, message) => {
         sessionRef.current = null;
+        // In hands-free mode, quietly keep listening on silence timeouts!
+        if (handsFreeActiveRef.current && code === "no-speech") {
+          scheduleRelisten(700);
+          return;
+        }
         releaseCamera();
+        handsFreeActiveRef.current = false;
+        setHandsFreeActive(false);
         announceError(message);
       },
     });
+  }, [
+    announceError,
+    handleVoiceCommandOrAnalyze,
+    prefs.haptics,
+    prefs.soundEffects,
+    releaseCamera,
+    scheduleRelisten,
+  ]);
+
+  useEffect(() => {
+    startListeningRef.current = startListeningTurn;
+  }, [startListeningTurn]);
+
+  const handleHeroTap = async () => {
+    if (stage === "listening" && sessionRef.current) {
+      // If user re-taps while hands-free is on and hasn't spoken, pause hands-free cleanly
+      if (handsFreeActiveRef.current && !transcript.trim()) {
+        await stopHandsFreeLoop("Oke, mode bebas tangan dijeda.");
+        return;
+      }
+      sessionRef.current.stop();
+      sessionRef.current = null;
+      return;
+    }
+
+    if (stage === "speaking") {
+      if (handsFreeActiveRef.current) {
+        stop();
+        scheduleRelisten(250);
+      } else {
+        stop();
+        setStage("idle");
+      }
+      return;
+    }
+
+    if (stage === "capturing" || stage === "analyzing") {
+      return;
+    }
+
+    stop();
+    if (prefs.handsFree) {
+      handsFreeActiveRef.current = true;
+      setHandsFreeActive(true);
+    }
+    startListeningTurn();
   };
 
   const handleQuickPrompt = async (question: string, modeHint: AnalysisModeHint) => {
@@ -472,14 +650,19 @@ export function HomeAssistant() {
   };
 
   const stageSubtitle: Record<AssistantStage, string> = {
-    idle:
-      conversation.length > 0
-        ? "Obrolan tadi masih diingat, silakan lanjut tanya"
-        : "Ketuk di mana saja pada kartu ini untuk bicara",
-    listening: "Silakan bicara, berhenti otomatis setelah jeda",
+    idle: prefs.handsFree
+      ? "Ketuk sekali untuk mulai, habis itu tinggal ngomong terus"
+      : conversation.length > 0
+      ? "Obrolan tadi masih diingat, silakan lanjut tanya"
+      : "Ketuk di mana saja pada kartu ini untuk bicara",
+    listening: handsFreeActive
+      ? "Bebas tangan aktif, bilang 'berhenti' kalau mau jeda"
+      : "Silakan bicara, berhenti otomatis setelah jeda",
     capturing: "Kamera belakang memotret satu frame",
     analyzing: "Lagi ngelihat sekitar dan nyiapin jawaban",
-    speaking: "Ketuk kartu ini untuk menghentikan suara",
+    speaking: handsFreeActive
+      ? "Selesai bicara nanti otomatis dengar lagi"
+      : "Ketuk kartu ini untuk menghentikan suara",
     error: "Ketuk kartu ini untuk mencoba lagi",
   };
 
@@ -535,7 +718,42 @@ export function HomeAssistant() {
         </section>
 
         {/* Primary Giant Hero Stacked Card (placed high for immediate blind thumb access) */}
-        <section aria-label="Tombol Utama Tanya dengan Suara" className="relative pt-1">
+        <section aria-label="Tombol Utama Tanya dengan Suara" className="relative pt-1 space-y-3">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-xs font-extrabold text-[#1A1A1A]">
+              {handsFreeActive
+                ? "Bebas tangan sedang aktif"
+                : prefs.handsFree
+                ? "Ketuk 1x, lalu ngobrol tanpa tekan tombol lagi"
+                : "Mode tekan per pertanyaan"}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (handsFreeActive) {
+                  stopHandsFreeLoop("Mode bebas tangan dimatikan.");
+                  updatePrefs({ handsFree: false });
+                } else {
+                  const next = !prefs.handsFree;
+                  updatePrefs({ handsFree: next });
+                  speak(
+                    next
+                      ? "Mode bebas tangan diaktifkan. Ketuk kartu utama sekali untuk mulai ngobrol terus."
+                      : "Mode bebas tangan dimatikan."
+                  );
+                }
+              }}
+              aria-pressed={prefs.handsFree}
+              className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-extrabold transition ${
+                prefs.handsFree
+                  ? "bg-[#1A1A1A] text-white"
+                  : "bg-[#F8F9FA] text-[#1A1A1A] a11y-card-edge"
+              }`}
+            >
+              {prefs.handsFree ? "Otomatis: ON" : "Otomatis: OFF"}
+            </button>
+          </div>
+          <div>
           <div
             aria-hidden="true"
             className="mx-6 h-4 rounded-t-[24px] bg-[#68C5FF] -mb-2"
@@ -646,6 +864,7 @@ export function HomeAssistant() {
               </span>
             </div>
           </button>
+          </div>
         </section>
 
         {/* Compact Camera Preview (only visible while capturing) */}
